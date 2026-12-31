@@ -1,16 +1,16 @@
-import Link from 'next/link';
+﻿import Link from 'next/link';
 import { signUp } from '@/app/login/actions';
 import { ArrowRight, Sparkles, ShieldCheck } from 'lucide-react';
 
 const messages: Record<string, string> = {
   weak: 'Password minimal 8 karakter dan harus sama dengan konfirmasi password.',
-  signup: 'Pendaftaran gagal. Email mungkin sudah digunakan atau konfigurasi email Supabase belum benar.',
-  config: 'Layanan pendaftaran belum dikonfigurasi dengan benar. Hubungi administrator.',
+  config: 'Supabase belum dikonfigurasi.',
 };
 
 export default async function Register({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const q = await searchParams;
-  const error = q.error ? (messages[q.error] || 'Tidak dapat membuat akun. Silakan coba lagi.') : null;
+  const error = q.error ? (messages[q.error] || q.error) : null;
+
   return (
     <main className="auth-page">
       <div className="auth-top"><Link href="/" className="auth-brand"><span className="brand-mark"><Sparkles size={18}/></span><span>Zahr <b>AI</b></span></Link><span className="auth-top-note">Your AI workspace</span></div>
