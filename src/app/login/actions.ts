@@ -2,23 +2,36 @@
 import { createClient } from '@/lib/supabase/server';
 import { redirect } from 'next/navigation';
 
+function getAuthConfig() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  return Boolean(url && key && !url.includes('YOUR_PROJECT') && !key.includes('YOUR_SUPABASE'));
+}
+
 export async function signIn(formData: FormData) {
-  const supabase = await createClient();
-  const email = String(formData.get('email') || '');
+  if (!getAuthConfig()) redirect('/login?error=config');
+  const email = String(formData.get('email') || '').trim().toLowerCase();
   const password = String(formData.get('password') || '');
+  if (!email || !password) redirect('/login?error=invalid');
+  const supabase = await createClient();
   const { error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) redirect('/login?error=invalid');
   redirect('/app');
 }
+
 export async function signUp(formData: FormData) {
-  const supabase = await createClient();
-  const email = String(formData.get('email') || '');
+  if (!getAuthConfig()) redirect('/register?error=config');
+  const email = String(formData.get('email') || '').trim().toLowerCase();
   const password = String(formData.get('password') || '');
-  if (password.length < 8) redirect('/login?error=weak');
+  const confirm = String(formData.get('confirm') || '');
+  if (password.length < 8 || password !== confirm) redirect('/register?error=weak');
+  const appUrl = (process.env.APP_URL || 'http://localhost:3000').replace(/\/$/, '');
+  const supabase = await createClient();
   const { error } = await supabase.auth.signUp({
-    email, password,
-    options: { emailRedirectTo: `${process.env.APP_URL || 'http://localhost:3000'}/auth/callback` }
+    email,
+    password,
+    options: { emailRedirectTo: `${appUrl}/auth/callback` },
   });
-  if (error) redirect('/login?error=signup');
+  if (error) redirect('/register?error=signup');
   redirect('/login?check_email=1');
 }

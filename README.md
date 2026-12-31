@@ -59,3 +59,12 @@ curl https://YOUR_DOMAIN/v1/chat/completions \
 
 ## Deployment
 See `docs/DEPLOYMENT.md`.
+
+## Authentication pages
+
+- `/login` is the sign-in page only.
+- `/register` is the separate self-service registration page.
+- After registration, Supabase may require email confirmation. The confirmation link must return to `/auth/callback`.
+- Set `APP_URL` to the exact deployed origin (for example `https://your-project.edgeone.app`) and add that origin's `/auth/callback` URL to Supabase Authentication URL Configuration → Redirect URLs.
+- Confirm that Supabase Authentication → Providers → Email is enabled. If email confirmation is enabled, users must confirm their email before password sign-in succeeds.
+
