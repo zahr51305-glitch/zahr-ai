@@ -22,7 +22,7 @@ export function Chat({initialChats}:{initialChats:ChatRow[]}) {
   setMessages([...next,{role:'assistant',content:''}]);
   try {
    const response=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:chatId,message:prompt,model})});
-   if(!response.ok){const j=await response.json();throw new Error(j.error||'Request gagal');}
+   if(!response.ok){const j=await response.json();throw new Error([j.error,j.detail ? ('HTTP '+(j.provider_status||response.status)+': '+j.detail) : ''].filter(Boolean).join(' — ')||'Request gagal');}
    const reader=response.body?.getReader(); if(!reader)throw new Error('Stream tidak tersedia');
    const decoder=new TextDecoder(); let answer='';
    while(true){const {done,value}=await reader.read();if(done)break;const chunk=decoder.decode(value,{stream:true});
@@ -33,8 +33,8 @@ export function Chat({initialChats}:{initialChats:ChatRow[]}) {
   finally{setBusy(false);}
  }
  return <div className="chatbox"><div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}><div><h1 className="title">{chatId?'Percakapan':'Apa yang ingin kamu lakukan?'}</h1><p className="muted" style={{fontSize:13}}>Zahr AI siap membantu.</p></div><div className="row"><select className="field" style={{width:155}} value={model} onChange={e=>setModel(e.target.value)}>{['zahr-mini','zahr-extra','zahr-pro','zahr-water','zahr-helium','zahr-luminar','zahr-pentagon'].map(x=><option key={x} value={x}>{x.replace('zahr-','Zahr ')}</option>)}</select><button className="btn" onClick={()=>{setChatId(null);setMessages([])}}><Plus size={15}/> Chat baru</button></div></div>
- <div className="messages">{messages.length===0?<div className="muted" style={{textAlign:'center',padding:'70px 10px'}}>Mulai percakapan baru atau pilih riwayat di bawah.</div>:messages.map((m,i)=><div key={i} className={`bubble ${m.role==='user'?'userbubble':'assistantbubble'}`}>{m.content|| (busy?'Mengetik…':'')}</div>)}</div>
- <div className="composer"><textarea value={text} onChange={e=>setText(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();void send()}}} placeholder="Kirim pesan ke Zahr AI…" disabled={busy}/><button className="btn primary" onClick={()=>void send()} disabled={busy||!text.trim()}><Send size={16}/></button></div>
+ <div className="messages">{messages.length===0?<div className="muted" style={{textAlign:'center',padding:'70px 10px'}}>Mulai percakapan baru atau pilih riwayat di bawah.</div>:messages.map((m,i)=><div key={i} className={`bubble ${m.role==='user'?'userbubble':'assistantbubble'}`}>{m.content|| (busy?'Mengetikâ€¦':'')}</div>)}</div>
+ <div className="composer"><textarea value={text} onChange={e=>setText(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();void send()}}} placeholder="Kirim pesan ke Zahr AIâ€¦" disabled={busy}/><button className="btn primary" onClick={()=>void send()} disabled={busy||!text.trim()}><Send size={16}/></button></div>
  <div style={{paddingTop:14}}><div className="navlabel">Recents</div>{chats.slice(0,8).map(c=><button key={c.id} className="navbutton" onClick={()=>void loadChat(c.id)}>{c.title||'New chat'}</button>)}</div>
  </div>;
 }

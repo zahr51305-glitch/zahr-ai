@@ -25,7 +25,22 @@ export async function POST(req:Request) {
  let upstreamResponse:Response;
  try{upstreamResponse=await callOpenRouter({model:upstream,messages:(history||[]).map(m=>({role:m.role,content:m.content})),stream:true})}
  catch{return NextResponse.json({error:'OpenRouter belum dikonfigurasi.'},{status:503})}
- if(!upstreamResponse.ok){const detail=await upstreamResponse.text();return NextResponse.json({error:upstreamResponse.status===429?'Kuota upstream habis. Coba lagi nanti.':'Provider AI gagal memproses permintaan.',detail:detail.slice(0,300)},{status:upstreamResponse.status===429?429:502})}
+ if (!upstreamResponse.ok) {
+  const rawDetail = await upstreamResponse.text();
+  let providerDetail = rawDetail;
+  try {
+    const parsed = JSON.parse(rawDetail);
+    providerDetail = parsed?.error?.message || parsed?.message || rawDetail;
+  } catch {}
+  console.error('[ZAHR_OPENROUTER_ERROR]', upstreamResponse.status, providerDetail);
+  return NextResponse.json({
+    error: upstreamResponse.status === 429
+      ? 'Kuota upstream habis. Coba lagi nanti.'
+      : 'Provider AI gagal memproses permintaan.',
+    detail: providerDetail.slice(0, 500),
+    provider_status: upstreamResponse.status
+  }, { status: upstreamResponse.status === 429 ? 429 : 502 });
+}
  const encoder=new TextEncoder();let fullAnswer='';
  const stream=new ReadableStream({
   async start(controller){
