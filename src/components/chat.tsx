@@ -22,7 +22,15 @@ export function Chat({initialChats}:{initialChats:ChatRow[]}) {
   setMessages([...next,{role:'assistant',content:''}]);
   try {
    const response=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:chatId,message:prompt,model})});
-   if(!response.ok){const j=await response.json();throw new Error([j.error,j.detail ? ('HTTP '+(j.provider_status||response.status)+': '+j.detail) : ''].filter(Boolean).join(' — ')||'Request gagal');}
+   if (!response.ok) {
+  const raw = await response.text();
+  let j: any = {};
+  try { j = JSON.parse(raw); } catch { j = { error: raw }; }
+  throw new Error(
+    [j.error || 'Request gagal', j.detail ? ('HTTP ' + (j.provider_status || response.status) + ': ' + j.detail) : '']
+      .filter(Boolean).join(' — ')
+  );
+}
    const reader=response.body?.getReader(); if(!reader)throw new Error('Stream tidak tersedia');
    const decoder=new TextDecoder(); let answer='';
    while(true){const {done,value}=await reader.read();if(done)break;const chunk=decoder.decode(value,{stream:true});
