@@ -1,0 +1,4 @@
+'use client';import {useState} from 'react';
+export function UpgradeForm(){const [plan,setPlan]=useState('luminar_10k');const [note,setNote]=useState('');const [msg,setMsg]=useState('');
+ async function submit(){const r=await fetch('/api/account/subscription-requests',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({plan,note})});const j=await r.json();setMsg(r.ok?'Permintaan terkirim. Tunggu verifikasi Founder.':j.error||'Gagal mengirim.');}
+ return <div className="card stack"><select className="field" value={plan} onChange={e=>setPlan(e.target.value)}><option value="luminar_10k">Luminar 10K — Rp10.000/bulan</option><option value="pentagon_30k">Pentagon 30K — Rp30.000/bulan</option></select><textarea className="field" value={note} onChange={e=>setNote(e.target.value)} placeholder="Catatan / referensi pembayaran (opsional)"/><button className="btn primary" onClick={()=>void submit()}>Kirim permintaan</button>{msg&&<p>{msg}</p>}</div>}
