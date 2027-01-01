@@ -1,304 +1,34 @@
-﻿'use client';
-
-import { useState } from 'react';
-import { Send, Plus } from 'lucide-react';
-
-type ChatRow = {
-  id: string;
-  title: string;
-  updated_at: string;
-};
-
-type Msg = {
-  role: 'user' | 'assistant';
-  content: string;
-};
-
-export function Chat({ initialChats }: { initialChats: ChatRow[] }) {
-  const [chatId, setChatId] = useState<string | null>(null);
-  const [chats, setChats] = useState(initialChats);
-  const [messages, setMessages] = useState<Msg[]>([]);
-  const [text, setText] = useState('');
-  const [model, setModel] = useState('zahr-mini');
-  const [busy, setBusy] = useState(false);
-
-  async function loadChat(id: string) {
-    try {
-      const response = await fetch(`/api/chats/${id}`);
-      if (!response.ok) throw new Error('Gagal memuat percakapan');
-
-      const data = await response.json();
-      setChatId(id);
-      setMessages(data.messages || []);
-    } catch (error) {
-      console.error('[LOAD_CHAT]', error);
-    }
-  }
-
-  async function send() {
-    const prompt = text.trim();
-    if (!prompt || busy) return;
-
-    const selectedModel = model;
-    const currentChatId = chatId;
-
-    setText('');
-    setBusy(true);
-
-    const next: Msg[] = [
-      ...messages,
-      { role: 'user', content: prompt },
-    ];
-
-    setMessages([
-      ...next,
-      { role: 'assistant', content: '' },
-    ]);
-
-    try {
-      const response = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          chat_id: currentChatId,
-          message: prompt,
-          model: selectedModel,
-        }),
-      });
-
-      if (!response.ok) {
-        const raw = await response.text();
-        let data: any = {};
-
-        try {
-          data = JSON.parse(raw);
-        } catch {
-          data = { error: raw };
-        }
-
-        throw new Error(
-          [
-            data.error || 'Request gagal',
-            data.detail
-              ? `HTTP ${data.provider_status || response.status}: ${data.detail}`
-              : '',
-          ].filter(Boolean).join(' — ')
-        );
-      }
-
-      const reader = response.body?.getReader();
-      if (!reader) throw new Error('Stream tidak tersedia');
-
-      const decoder = new TextDecoder('utf-8');
-      let pending = '';
-      let answer = '';
-      let activeChatId = currentChatId;
-
-      function processLine(line: string) {
-        line = line.trim();
-
-        if (!line.startsWith('data:')) return;
-
-        const raw = line.slice(5).trim();
-        if (!raw || raw === '[DONE]') return;
-
-        let data: any;
-
-        try {
-          data = JSON.parse(raw);
-        } catch {
-          throw new Error(
-            'Format streaming JSON tidak valid: ' + raw.slice(0, 180)
-          );
-        }
-
-        if (data.error) {
-          const message =
-            typeof data.error === 'string'
-              ? data.error
-              : data.error.message || JSON.stringify(data.error);
-
-          throw new Error(message);
-        }
-
-        if (data.chat_id) {
-          activeChatId = data.chat_id;
-          setChatId(data.chat_id);
-        }
-
-        const delta = data.choices?.[0]?.delta?.content;
-
-        if (typeof delta === 'string' && delta.length > 0) {
-          answer += delta;
-
-          setMessages([
-            ...next,
-            { role: 'assistant', content: answer },
-          ]);
-        }
-      }
-
-      while (true) {
-        const { done, value } = await reader.read();
-
-        pending += decoder.decode(value, { stream: !done });
-
-        const lines = pending.split(/\r?\n/);
-        pending = lines.pop() || '';
-
-        for (const line of lines) {
-          processLine(line);
-        }
-
-        if (done) break;
-      }
-
-      if (pending.trim()) {
-        processLine(pending);
-      }
-
-      if (!answer) {
-        throw new Error('Provider tidak mengirim jawaban.');
-      }
-
-      const list = await fetch('/api/chats');
-
-      if (list.ok) {
-        const data = await list.json();
-        setChats(data.chats || []);
-      }
-
-      if (activeChatId) setChatId(activeChatId);
-
-    } catch (error) {
-      setMessages([
-        ...next,
-        {
-          role: 'assistant',
-          content: `Error: ${error instanceof Error ? error.message : 'Unknown error'}`,
-        },
-      ]);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="chatbox">
-      <div style={{
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        gap: 10,
-        flexWrap: 'wrap'
-      }}>
-        <div>
-          <h1 className="title">
-            {chatId ? 'Percakapan' : 'Apa yang ingin kamu lakukan?'}
-          </h1>
-          <p className="muted" style={{ fontSize: 13 }}>
-            Zahr AI siap membantu.
-          </p>
-        </div>
-
-        <div className="row">
-          <select
-            className="field"
-            style={{ width: 155 }}
-            value={model}
-            disabled={busy}
-            onChange={e => setModel(e.target.value)}
-          >
-            {[
-              'zahr-mini',
-              'zahr-extra',
-              'zahr-pro',
-              'zahr-water',
-              'zahr-helium',
-              'zahr-luminar',
-              'zahr-pentagon'
-            ].map(x => (
-              <option key={x} value={x}>
-                {x.replace('zahr-', 'Zahr ')}
-              </option>
-            ))}
-          </select>
-
-          <button
-            className="btn"
-            disabled={busy}
-            onClick={() => {
-              setChatId(null);
-              setMessages([]);
-            }}
-          >
-            <Plus size={15} />
-            Chat baru
-          </button>
-        </div>
-      </div>
-
-      <div className="messages">
-        {messages.length === 0 ? (
-          <div
-            className="muted"
-            style={{ textAlign: 'center', padding: '70px 10px' }}
-          >
-            Mulai percakapan baru atau pilih riwayat di bawah.
-          </div>
-        ) : (
-          messages.map((message, index) => (
-            <div
-              key={index}
-              className={`bubble ${
-                message.role === 'user'
-                  ? 'userbubble'
-                  : 'assistantbubble'
-              }`}
-            >
-              {message.content || (busy ? 'Mengetik…' : '')}
-            </div>
-          ))
-        )}
-      </div>
-
-      <div className="composer">
-        <textarea
-          value={text}
-          onChange={e => setText(e.target.value)}
-          onKeyDown={e => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault();
-              void send();
-            }
-          }}
-          placeholder="Kirim pesan ke Zahr AI…"
-          disabled={busy}
-        />
-
-        <button
-          className="btn primary"
-          onClick={() => void send()}
-          disabled={busy || !text.trim()}
-        >
-          <Send size={16} />
-        </button>
-      </div>
-
-      <div style={{ paddingTop: 14 }}>
-        <div className="navlabel">Recents</div>
-
-        {chats.slice(0, 8).map(chat => (
-          <button
-            key={chat.id}
-            className="navbutton"
-            disabled={busy}
-            onClick={() => void loadChat(chat.id)}
-          >
-            {chat.title || 'New chat'}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
+'use client';
+import { useEffect,useRef,useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { Send,Paperclip,X,Plus,ChevronDown,Sparkles,Image as ImageIcon,FileText,LoaderCircle } from 'lucide-react';
+type ChatRow={id:string;title:string;updated_at:string};
+type Msg={role:'user'|'assistant';content:string};
+type Attachment={name:string;type:string;dataUrl:string;size:number};
+const models=[{id:'zahr-mini',name:'Zahr Mini',note:'Cepat'},{id:'zahr-extra',name:'Zahr Extra',note:'Balanced'},{id:'zahr-pro',name:'Zahr Pro',note:'Advanced'},{id:'zahr-water',name:'Zahr Water',note:'Creative'},{id:'zahr-helium',name:'Zahr Helium',note:'Reasoning'},{id:'zahr-luminar',name:'Zahr Luminar',note:'Premium'},{id:'zahr-pentagon',name:'Zahr Pentagon',note:'Powerful'}];
+export function Chat({initialChats}:{initialChats:ChatRow[]}) {
+ const [chatId,setChatId]=useState<string|null>(null); const [chats,setChats]=useState(initialChats); const [messages,setMessages]=useState<Msg[]>([]); const [text,setText]=useState(''); const [model,setModel]=useState('zahr-mini'); const [busy,setBusy]=useState(false); const [attachments,setAttachments]=useState<Attachment[]>([]); const [modelOpen,setModelOpen]=useState(false); const fileRef=useRef<HTMLInputElement>(null); const bottomRef=useRef<HTMLDivElement>(null); const searchParams=useSearchParams();
+ useEffect(()=>{const id=searchParams.get('chat');if(id&&id!==chatId)void loadChat(id);else if(!id&&chatId){setChatId(null);setMessages([]);}},[searchParams]);
+ useEffect(()=>{bottomRef.current?.scrollIntoView({behavior:'smooth',block:'end'});},[messages]);
+ async function loadChat(id:string){try{const r=await fetch(`/api/chats/${id}`);if(!r.ok)throw new Error('Gagal memuat chat');const j=await r.json();setChatId(id);setMessages(j.messages||[]);}catch(e){console.error(e);}}
+ async function addFiles(files:FileList|null){if(!files)return;const picked=Array.from(files);for(const f of picked){if(f.size>8*1024*1024){alert(`${f.name}: ukuran maksimal 8 MB`);continue;}if(!f.type.startsWith('image/')){alert(`${f.name}: saat ini lampiran AI mendukung gambar PNG, JPG, WebP, dan GIF.`);continue;}const dataUrl=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(new Error('Gagal membaca file'));reader.readAsDataURL(f);});setAttachments(prev=>[...prev,{name:f.name,type:f.type,dataUrl,size:f.size}]);}}
+ async function send(){const prompt=text.trim();if((!prompt&&!attachments.length)||busy)return;const selectedModel=model;const selectedFiles=[...attachments];const currentChatId=chatId;setText('');setAttachments([]);setBusy(true);const displayPrompt=prompt||(selectedFiles.length?'Tolong analisis gambar yang saya lampirkan.':'');const next=[...messages,{role:'user' as const,content:displayPrompt}];setMessages([...next,{role:'assistant',content:''}]);
+  try{const response=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:currentChatId,message:displayPrompt,model:selectedModel,attachments:selectedFiles.map(f=>({type:f.type,data_url:f.dataUrl}))})});if(!response.ok){const raw=await response.text();let j:any={};try{j=JSON.parse(raw)}catch{j={error:raw}}throw new Error([j.error||'Request gagal',j.detail?`HTTP ${j.provider_status||response.status}: ${j.detail}`:''].filter(Boolean).join(' — '));}
+   const reader=response.body?.getReader();if(!reader)throw new Error('Stream tidak tersedia');const decoder=new TextDecoder();let pending='';let answer='';let activeId=currentChatId;
+   function lineProcess(line:string){if(!line.startsWith('data:'))return;const raw=line.slice(5).trim();if(!raw||raw==='[DONE]')return;const obj=JSON.parse(raw);if(obj.error)throw new Error(typeof obj.error==='string'?obj.error:obj.error.message||'Provider error');if(obj.chat_id){activeId=obj.chat_id;setChatId(obj.chat_id);}const delta=obj.choices?.[0]?.delta?.content;if(typeof delta==='string'){answer+=delta;setMessages([...next,{role:'assistant',content:answer}]);}}
+   while(true){const {done,value}=await reader.read();pending+=decoder.decode(value,{stream:!done});const lines=pending.split(/\r?\n/);pending=lines.pop()||'';for(const line of lines)lineProcess(line);if(done)break;}if(pending.trim())lineProcess(pending);if(!answer)throw new Error('Provider tidak mengirim jawaban.');const list=await fetch('/api/chats');if(list.ok){const j=await list.json();setChats(j.chats||[]);}if(activeId)setChatId(activeId);
+  }catch(e){setMessages([...next,{role:'assistant',content:`Error: ${e instanceof Error?e.message:'Unknown error'}`}]);}finally{setBusy(false);}}
+ const selected=models.find(m=>m.id===model)||models[0];
+ return <section className={`chat-stage ${messages.length?'has-messages':'is-empty'}`}>
+  {messages.length===0?<div className="welcome-block"><div className="welcome-mark"><Sparkles size={23}/></div><div className="welcome-eyebrow">YOUR AI WORKSPACE</div><h1>Ask anything.<br/><span>Make something great.</span></h1><p>Mulai ide, pecahkan masalah, atau bangun sesuatu bersama Zahr AI.</p></div>:<div className="conversation" key={chatId||'new'}>{messages.map((m,i)=><article key={i} className={`message-row ${m.role}`}><div className="message-avatar">{m.role==='assistant'?<span>Z</span>:'You'}</div><div className="message-body">{m.role==='assistant'?<div className="markdown-content"><ReactMarkdown remarkPlugins={[remarkGfm]} components={{pre({node: _node,children}){return <pre className="code-block">{children}</pre>;},code({node: _node,className,children,...props}){return <code className={className||'inline-code'} {...props}>{children}</code>;}}}>{m.content|| (busy?'Mengetik…':'')}</ReactMarkdown></div>:<div className="user-message-text">{m.content}</div>}</div></article>)}<div ref={bottomRef}/></div>}
+  <div className={`composer-wrap ${messages.length?'composer-bottom':''}`}>
+   <div className="composer-card">
+    {attachments.length>0&&<div className="attachment-strip">{attachments.map((a,i)=><div className="attachment-chip" key={i}><img src={a.dataUrl} alt=""/><span>{a.name}</span><button onClick={()=>setAttachments(v=>v.filter((_,n)=>n!==i))} aria-label="Hapus lampiran"><X size={13}/></button></div>)}</div>}
+    <textarea value={text} onChange={e=>setText(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();void send();}}} placeholder="Ask me anything…" disabled={busy} rows={2}/>
+    <div className="composer-toolbar"><div className="composer-tools"><button className="composer-tool" onClick={()=>fileRef.current?.click()} title="Attach images"><Paperclip size={17}/><span>Attach</span></button><input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden onChange={e=>{void addFiles(e.target.files);e.currentTarget.value='';}}/><div className="model-picker-wrap"><button className="model-picker" onClick={()=>setModelOpen(v=>!v)} disabled={busy}><Sparkles size={15}/><span>{selected.name}</span><ChevronDown size={14}/></button>{modelOpen&&<div className="model-menu">{models.map(m=><button key={m.id} className={model===m.id?'chosen':''} onClick={()=>{setModel(m.id);setModelOpen(false);}}><span>{m.name}</span><small>{m.note}</small></button>)}</div>}</div></div><button className="send-button" onClick={()=>void send()} disabled={busy||(!text.trim()&&!attachments.length)} aria-label="Send message">{busy?<LoaderCircle size={17} className="spin"/>:<Send size={17}/>}</button></div>
+   </div><div className="composer-hint">Zahr AI can make mistakes. Check important information.</div>
+  </div>
+ </section>;
 }
